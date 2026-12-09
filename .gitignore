@@ -1,0 +1,3 @@
+# Firmware signing keys, see utils/keys/readme_about_keys.md
+utils/keys/*
+!utils/keys/readme_about_keys.md

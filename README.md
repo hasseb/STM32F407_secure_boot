@@ -36,9 +36,9 @@ The core bootloader application that:
 A minimal demonstration application that blinks an LED after successful bootloader verification.
 
 ### 3. **Utilities** (`utils/`)
-Helper scripts and keys:
-- Public key definitions for signature verification
-- Firmware signing and generation utilities
+Helper scripts:
+- Firmware signing and key generation utilities
+- `keys/`: location for your own signing keys (none are included, see `utils/keys/readme_about_keys.md`)
 
 ## Memory Layout
 
