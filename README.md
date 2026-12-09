@@ -66,3 +66,115 @@ Firmware is signed with an ECDSA P-256 key pair stored in `utils/keys/`. No keys
             └─ 0x08020000: Firmware Header (1 KB)
             └─ 0x08020400: Actual Firmware Code
 ```
+## Firmware Signing and Header Structure
+
+The firmware utility signs a raw `.bin` image with an ECDSA P-256 private key and prepends a 1 KB header. The resulting signed image must be flashed at `0x08020000`; the bootloader starts executing the firmware image at `0x08020400`.
+
+### Signing a Firmware Image
+
+Generate a private/public key pair once:
+
+```sh
+python utils/sign_firmware.py --generate-key
+```
+
+This creates:
+
+- `utils/keys/private_key.pem`: signing key; keep this secret and never commit it
+- `utils/keys/public_key.pem`: public key in PEM format
+- `utils/keys/public_key.h`: public key for the bootloader
+
+Build `example_application/Release/example_application.bin`, then create the signed image:
+
+```sh
+python utils/sign_firmware.py
+```
+
+The default output is `example_application/Release/example_application_signed.bin`. The firmware version is read from `FW_VERSION_MAJOR`, `FW_VERSION_MINOR`, and `FW_SECURITY_VERSION` in `example_application/Core/Inc/fw_version.h`. They can be overridden on the command line:
+
+```sh
+python utils/sign_firmware.py --version 1.2 --security-version 3
+```
+
+The public key embedded in the bootloader must correspond to the private key used for signing. Deploying a new signing key requires updating the public key in `secure_bootloader/Core/Inc/firmware_signature.h` and rebuilding the bootloader.
+
+## Updating Application Firmware
+
+Application firmware updates are transferred to the device using USB DFU. The update utility, `utils/install.bat`, downloads a signed firmware image to flash address `0x08020000`.
+
+### Prerequisites
+
+- Build the application and generate a signed firmware image.
+- Keep `utils/dfu-util.exe` next to `utils/install.bat`.
+- Connect the device by USB.
+- Set the update input `UPDATE` (`PA3`) high when the device resets. The bootloader reads this pin and enters USB DFU mode.
+
+### Installing the Default Signed Image
+
+Run the following command from the repository root:
+
+```bat
+utils\install.bat
+```
+
+By default, the script uses:
+
+```text
+example_application\Release\example_application_signed.bin
+```
+
+It verifies that `dfu-util.exe` and the signed image exist, then runs:
+
+```bat
+dfu-util.exe -d 0483:df11 -a 0 -s 0x08020000 -D example_application_signed.bin
+```
+
+### Installing a Specific Signed Image
+
+Pass a signed `.bin` path to install a firmware image stored anywhere on the PC:
+
+```bat
+utils\install.bat C:\firmware\example_application_signed.bin
+```
+
+Only one optional argument is accepted. The script reports an error if `dfu-util.exe`, the image, or the USB DFU transfer is unavailable.
+
+### After the Download
+
+1. Wait for `Download completed` from `install.bat`.
+2. Reset the device or set `PA3` low and reset it.
+3. The bootloader validates the image signature and image length.
+4. The bootloader accepts the security version or rejects a firmware downgrade through OTP anti-rollback protection.
+5. On success, the application starts at `0x08020400`.
+
+### Signed Header Layout
+
+The complete header is 1024 bytes (`0x400`) and is stored in little-endian format for integer fields.
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| `0x00` | 4 bytes | `magic` | `b"SECB"` identifying a signed firmware image |
+| `0x04` | 1 byte | `fw_version_major` | Firmware major version |
+| `0x05` | 1 byte | `fw_version_minor` | Firmware minor version |
+| `0x06` | 2 bytes | `fw_security_version` | Anti-rollback security version counter |
+| `0x08` | 4 bytes | `image_length` | Raw firmware image length in bytes |
+| `0x0C` | 64 bytes | `signature` | ECDSA P-256/SHA-256 signature, encoded as 32-byte `r` followed by 32-byte `s`, both big-endian |
+| `0x4C` | 948 bytes | `padding` | Reserved bytes filled with `0xFF` |
+| `0x400` | `image_length` | firmware image | Raw `.bin` firmware data |
+
+### Signature Coverage
+
+The signer computes an ECDSA P-256/SHA-256 signature over:
+
+1. The 12-byte header prefix containing magic, firmware version, security version, and image length.
+2. The complete raw firmware image.
+
+The 64-byte signature is stored in the header. Header padding is not signed.
+
+At boot, the bootloader:
+
+1. Validates the magic and image length.
+2. Streams the 12-byte header prefix and firmware image through SHA-256.
+3. Verifies the `r||s` signature using the embedded P-256 public key.
+4. If verification succeeds, compares the security version with the OTP anti-rollback counter.
+5. Rejects downgrade attempts and permanently advances the OTP counter for a newer security version.
