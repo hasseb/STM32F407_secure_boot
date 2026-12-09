@@ -35,6 +35,13 @@ The core bootloader application that:
 ### 2. **Example Application** (`example_application/`)
 A minimal demonstration application that blinks an LED after successful bootloader verification.
 
+To use your own application with this bootloader:
+
+1. Configure its flash linker script so the application and its `.isr_vector` section start at `0x08020400`, after the bootloader and the 1 KB firmware header. On the STM32F407VETx, the available flash from this address is 383 KB.
+2. In the application's `system_stm32f4xx.c`, enable `USER_VECT_TAB_ADDRESS` and set `VECT_TAB_OFFSET` to `0x00020400U` with `VECT_TAB_BASE_ADDRESS` set to `FLASH_BASE`. This relocates the interrupt vector table to the application's start address.
+
+See the flash origin in `example_application/STM32F407VETX_FLASH.ld` and the vector-table settings in `example_application/Core/Src/system_stm32f4xx.c` for reference. Ensure your linker script's flash length does not extend beyond the device's flash.
+
 ### 3. **Utilities** (`utils/`)
 Helper scripts:
 - Firmware signing and key generation utilities
