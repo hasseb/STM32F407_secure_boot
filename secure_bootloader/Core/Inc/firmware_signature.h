@@ -12,8 +12,8 @@
 #include <stddef.h>
 
 /* ECDSA P-256 public key, uncompressed X||Y (from utils/keys/public_key.h).
- * Paste your own key here and remove the #error, see utils/keys/readme_about_keys.md. */
-#error "Firmware public key not set, see utils/keys/readme_about_keys.md"
+ * Paste your own key here and remove the #error, see "Firmware signing keys" in README.md. */
+#error "Firmware public key not set, see Firmware signing keys in README.md"
 static const uint8_t firmware_public_key[64] = { 0 };
 
 /* Header structure matching the Python signing script */
