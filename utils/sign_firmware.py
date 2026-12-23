@@ -4,9 +4,9 @@ Sign the example_application firmware image.
 
 Reads example_application/Release/example_application.bin, prepends a header
 and writes example_application/Release/example_application_signed.bin. Flash
-the signed binary at 0x08020000; the firmware image starts at 0x08020400.
+the signed binary at 0x08020000; the firmware image starts at 0x08020200.
 
-Header layout (little-endian, 0x400 bytes):
+Header layout (little-endian, 0x200 bytes):
     offset  size  field
     0       4     magic            b"SECB"
     4       1     fw_version_major
@@ -14,7 +14,7 @@ Header layout (little-endian, 0x400 bytes):
     6       2     security_version (uint16)
     8       4     image_length     length of the raw .bin in bytes
     12      64    signature        ECDSA P-256 / SHA-256, raw r||s (32 + 32 bytes, big-endian each)
-    76      948   padding          0xFF
+    76      436   padding          0xFF
 
 The signature covers header bytes 0..11 (magic, version, security version,
 length) followed by the full firmware image. The padding is not signed.
@@ -54,7 +54,7 @@ MAGIC = b"SECB"
 HEADER_FMT = "<4sBBHI"  # magic, major, minor, security_version, image_length
 SIGNATURE_SIZE = 64
 HEADER_FIELDS_SIZE = struct.calcsize(HEADER_FMT)
-HEADER_SIZE = 0x400
+HEADER_SIZE = 0x200
 
 
 def read_version_from_header(path: Path) -> tuple[int, int]:
@@ -215,7 +215,7 @@ def main() -> None:
     print(f"SHA-256:   {hashlib.sha256(image).hexdigest()}")
     print(f"Signature: {signed[HEADER_FIELDS_SIZE:HEADER_FIELDS_SIZE + SIGNATURE_SIZE].hex()}")
     print(f"Header:    {HEADER_SIZE} bytes")
-    print("Flash at:  0x08020000 (firmware starts at 0x08020400)")
+    print("Flash at:  0x08020000 (firmware starts at 0x08020200)")
 
 
 if __name__ == "__main__":

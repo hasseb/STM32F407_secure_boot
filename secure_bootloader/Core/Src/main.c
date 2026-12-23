@@ -40,7 +40,7 @@
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
 #define APP_BASE_ADDRESS 0x08020000
-#define HEADER_SIZE 0x400
+#define HEADER_SIZE 0x200
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -130,7 +130,7 @@ int main(void)
 
     HAL_RCC_DeInit();
 
-    /* Jump to application starting at 0x08020400 */
+    /* Jump to application starting at 0x08020200 */
     void (*app_reset_handler)(void) = (void (*)(void))(*((uint32_t*)(APP_BASE_ADDRESS+HEADER_SIZE+4)));
     __set_MSP(*(uint32_t*)(APP_BASE_ADDRESS+HEADER_SIZE));
     app_reset_handler();

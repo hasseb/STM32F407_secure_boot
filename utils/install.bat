@@ -2,7 +2,7 @@
 setlocal DisableDelayedExpansion
 
 rem Usage: install.bat [path-to-signed-application.bin]
-rem The signed image goes at 0x08020000; the application must be linked at 0x08020400.
+rem The signed image goes at 0x08020000; the application must be linked at 0x08020200.
 if not "%~2"=="" (
     echo Usage: %~nx0 [path-to-signed-application.bin]
     exit /b 1

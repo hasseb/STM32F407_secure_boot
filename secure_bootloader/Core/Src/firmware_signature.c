@@ -40,7 +40,7 @@ static uint32_t read_u32_le(const uint8_t *data) {
  * @brief Authenticate firmware, then enforce and advance the OTP security counter.
  * Uses streaming SHA-256 to avoid allocating large buffers
  * @param app_base_addr Base address of the firmware (e.g., 0x08010000)
- * @param header_size   Size of header containing signature (typically 0x400)
+ * @param header_size   Size of header containing signature (typically 0x200)
  * @return 1 if authenticated and accepted by OTP policy, 0 otherwise
  */
 int firmware_verify_signature(uint32_t app_base_addr, uint32_t header_size)

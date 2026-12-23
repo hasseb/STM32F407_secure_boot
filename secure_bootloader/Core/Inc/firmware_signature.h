@@ -30,14 +30,14 @@ typedef struct {
     uint32_t app_base_addr;   /* base address of firmware (e.g., 0x08020000) */
     uint32_t header_offset;   /* offset to header (usually 0) */
     uint32_t signature_offset;/* offset to signature in header (12 bytes) */
-    uint32_t header_size;     /* total header size (0x400 bytes) */
+    uint32_t header_size;     /* total header size (0x200 bytes) */
 } signature_params_t;
 
 /**
  * @brief Authenticate firmware and enforce/advance the OTP security version.
  * Must be called with DFU inactive. A successful call can permanently program OTP.
  * @param app_base_addr Base address of the firmware (e.g., 0x08010000)
- * @param header_size   Size of header containing signature (typically 0x400)
+ * @param header_size   Size of header containing signature (typically 0x200)
  * @return 1 if authenticated and accepted by OTP policy, 0 otherwise
  */
 int firmware_verify_signature(uint32_t app_base_addr, uint32_t header_size);
