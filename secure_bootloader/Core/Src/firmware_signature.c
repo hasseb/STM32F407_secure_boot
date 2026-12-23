@@ -8,8 +8,12 @@
 #include "firmware_signature.h"
 #include "firmware_security.h"
 #include "audit_log.h"
+#if FIRMWARE_SIGNATURE_ALGORITHM == FIRMWARE_SIGNATURE_RSA
+#include "mbedtls/rsa.h"
+#else
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
+#endif
 #include "mbedtls/sha256.h"
 #include "mbedtls/bignum.h"
 #include <string.h>
@@ -17,13 +21,21 @@
 
 /* Magic number for firmware header */
 #define FIRMWARE_MAGIC 0x42434553  /* "SECB" in little-endian */
-#define SIGNATURE_SIZE 64           /* 32 bytes R + 32 bytes S */
+#if FIRMWARE_SIGNATURE_ALGORITHM == FIRMWARE_SIGNATURE_RSA
+#define SIGNATURE_SIZE 256
+#else
+#define SIGNATURE_SIZE 64
+#endif
 #define CHUNK_SIZE 4096             /* Chunk size for streaming verification (1KB) */
 
 /* Static allocation for large mbedtls structures to avoid stack overflow */
+#if FIRMWARE_SIGNATURE_ALGORITHM == FIRMWARE_SIGNATURE_RSA
+static mbedtls_rsa_context static_rsa;
+#else
 static mbedtls_ecp_group static_grp;
 static mbedtls_ecp_point static_Q;
 static mbedtls_mpi static_r, static_s;
+#endif
 static mbedtls_sha256_context static_sha_ctx;
 
 /**
@@ -98,7 +110,7 @@ int firmware_verify_signature(uint32_t app_base_addr, uint32_t header_size)
     /* Prepare header data for signature verification (first 12 bytes) */
     memcpy(header_data, header_ptr, 12);
 
-    /* Read signature from header (offset 12, 64 bytes) */
+    /* Read signature from header (offset 12) */
     memcpy(signature, header_ptr + 12, SIGNATURE_SIZE);
 
     printf("  Signature (hex): ");
@@ -131,6 +143,28 @@ int firmware_verify_signature(uint32_t app_base_addr, uint32_t header_size)
 
     printf("  Streamed %lu bytes for hashing\n", 12 + image_length);
 
+#if FIRMWARE_SIGNATURE_ALGORITHM == FIRMWARE_SIGNATURE_RSA
+    {
+        static const uint8_t exponent[] = { 0x01, 0x00, 0x01 };
+        mbedtls_rsa_init(&static_rsa, MBEDTLS_RSA_PKCS_V21, MBEDTLS_MD_SHA256);
+        ret = mbedtls_rsa_import_raw(&static_rsa,
+                                     firmware_public_key, sizeof(firmware_public_key),
+                                     NULL, 0, NULL, 0, NULL, 0,
+                                     exponent, sizeof(exponent));
+        if (ret == 0) {
+            ret = mbedtls_rsa_complete(&static_rsa);
+        }
+        if (ret == 0) {
+            ret = mbedtls_rsa_check_pubkey(&static_rsa);
+        }
+        if (ret == 0) {
+            ret = mbedtls_rsa_rsassa_pss_verify_ext(
+                &static_rsa, NULL, NULL, MBEDTLS_RSA_PUBLIC, MBEDTLS_MD_SHA256,
+                sizeof(hash), hash, MBEDTLS_MD_SHA256, 32, signature);
+        }
+        mbedtls_rsa_free(&static_rsa);
+    }
+#else
     /* Initialize MPI and ECP structures for signature verification - use static allocation */
     mbedtls_ecp_group_init(&static_grp);
     mbedtls_ecp_point_init(&static_Q);
@@ -184,6 +218,7 @@ cleanup:
     mbedtls_ecp_point_free(&static_Q);
     mbedtls_mpi_free(&static_r);
     mbedtls_mpi_free(&static_s);
+#endif
 
     if (ret == 0) {
         printf("  Signature verified successfully!\n");

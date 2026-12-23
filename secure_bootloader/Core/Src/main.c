@@ -93,10 +93,11 @@ int main(void)
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
-    MX_GPIO_Init();
-    MX_RNG_Init();
-    MX_MBEDTLS_Init();
-    /* USER CODE BEGIN 2 */
+  MX_GPIO_Init();
+  MX_USB_DEVICE_Init();
+  MX_MBEDTLS_Init();
+  MX_RNG_Init();
+  /* USER CODE BEGIN 2 */
     printf("Bootloader initialized\n");
 
     /* Go to update mode if update pin is high */
@@ -134,7 +135,7 @@ int main(void)
     void (*app_reset_handler)(void) = (void (*)(void))(*((uint32_t*)(APP_BASE_ADDRESS+HEADER_SIZE+4)));
     __set_MSP(*(uint32_t*)(APP_BASE_ADDRESS+HEADER_SIZE));
     app_reset_handler();
-    /* USER CODE END 2 */
+  /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */

@@ -15,7 +15,7 @@ The project consists of three main components:
 ### 1. **Secure Bootloader** (`secure_bootloader/`)
 The core bootloader application that:
 - Initializes the STM32F407 hardware
-- Validates firmware signatures using ECDSA P-256
+- Validates firmware signatures using ECDSA P-256 or RSA-2048/PSS
 - Enforces software downgrade protection through security versions
 - Maintains audit logs for security events
 - Supports firmware updates via USB DFU (Device Firmware Update)
@@ -26,7 +26,7 @@ The core bootloader application that:
 - **RDP Level 2 is device-wide:** It protects the entire STM32F407, not just the bootloader, and is irreversible. It disables debug access, so apply it only after validating firmware updates and the recovery/servicing process.
 
 **Key Features:**
-- **Firmware Signature Verification**: Uses ECDSA P-256 with SHA-256 hashing
+- **Firmware Signature Verification**: Uses ECDSA P-256 or RSA-2048/PSS with SHA-256 hashing
 - **OTP-Based Software Downgrade Protection**: Prevents downgrading to older firmware versions
 - **Audit Logging**: Records security-critical events to OTP (one time programmable) memory bits
 - **USB DFU Support**: Secure firmware update mechanism
@@ -49,7 +49,7 @@ Helper scripts:
 
 #### Firmware signing keys
 
-Firmware is signed with an ECDSA P-256 key pair stored in `utils/keys/`. No keys are included in the repository. Create your own:
+The bootloader uses one signature algorithm selected at build time: RSA-2048/PSS by default, or ECDSA P-256. No signing keys are included in the repository. Create your own:
 
 1. Generate a key pair from the repository root:
 
@@ -57,11 +57,11 @@ Firmware is signed with an ECDSA P-256 key pair stored in `utils/keys/`. No keys
    python utils/sign_firmware.py --generate-key
    ```
 
-   This creates `private_key.pem`, `public_key.pem` and `public_key.h` in `utils/keys/`. You can also place an existing P-256 private key there as `private_key.pem`, or pass another location with `--key <path>`.
+   This creates `private_key.pem`, `public_key.pem` and `public_key.h` in `utils/keys/`. To generate an ECDSA key instead, add `--algorithm ecdsa`. You can also use an existing key with `--key <path>`; RSA keys must be 2048-bit with exponent 65537. Generating a key also writes `public_key.pem` and `public_key.h` beside the private key.
 
-2. Copy the 64-byte array from `public_key.h` into `firmware_public_key` in `secure_bootloader/Core/Inc/firmware_signature.h`, remove the `#error` line above it, then rebuild and flash the bootloader.
+2. The default bootloader algorithm is RSA. To use ECDSA, set `FIRMWARE_SIGNATURE_ALGORITHM` to `FIRMWARE_SIGNATURE_ECDSA` in `secure_bootloader/Core/Inc/firmware_signature_algorithm.h`. Copy the matching array from `public_key.h` into the corresponding `firmware_public_key` definition in `secure_bootloader/Core/Inc/firmware_signature.h`, remove the `#error` line above it, then rebuild and flash the bootloader.
 
-3. Sign firmware with `python utils/sign_firmware.py`.
+3. Sign firmware with `python utils/sign_firmware.py` for RSA, or add `--algorithm ecdsa` for ECDSA. Pass `--key <path>` if needed. The algorithm and key must match the bootloader; a bootloader does not accept both algorithms.
 
 **Keep the private key secret.** Anyone with `private_key.pem` can sign firmware that the bootloader accepts. Never commit or share it, and keep a secure backup. Without it you can't sign updates for devices that are already deployed. The `utils/keys/` folder is ignored by git.
 
@@ -76,10 +76,10 @@ Firmware is signed with an ECDSA P-256 key pair stored in `utils/keys/`. No keys
 
 ## Bootloader Code Size
 
-The bootloader is approximately 75 kB in a debug build and less than 64 kB in a release build. The release build leaves flash sector 4 unused; that sector can be made available for user firmware or data by adjusting the flash layout accordingly.
+The ECDSA bootloader is approximately 75 kB in a debug build and less than 64 kB in a release build. The release build leaves flash sector 4 unused; that sector can be made available for user firmware or data by adjusting the flash layout accordingly. Check the build output for RSA flash usage.
 ## Firmware Signing and Header Structure
 
-The firmware utility signs a raw `.bin` image with an ECDSA P-256 private key and prepends a 512-byte header. The resulting signed image must be flashed at `0x08020000`; the bootloader starts executing the firmware image at `0x08020200`.
+The firmware utility signs a raw `.bin` image with an ECDSA P-256 or RSA-2048 private key and prepends a 512-byte header. The resulting signed image must be flashed at `0x08020000`; the bootloader starts executing the firmware image at `0x08020200`.
 
 This layout is incompatible with the previous 1 KB header. Rebuild the bootloader and application, then sign the rebuilt application with the updated signing utility. Previously signed images and bootloaders using the old layout cannot be used with the new layout.
 
@@ -109,7 +109,7 @@ The default output is `example_application/Release/example_application_signed.bi
 python utils/sign_firmware.py --version 1.2 --security-version 3
 ```
 
-The public key embedded in the bootloader must correspond to the private key used for signing. Deploying a new signing key requires updating the public key in `secure_bootloader/Core/Inc/firmware_signature.h` and rebuilding the bootloader.
+The utility defaults to RSA signing; add `--algorithm ecdsa` for ECDSA. The public key and algorithm embedded in the bootloader must match the signing key and algorithm. Switching algorithms or deploying a new signing key requires rebuilding and redeploying the bootloader; existing devices cannot accept images signed with a different key or algorithm without that change.
 
 ## Updating Application Firmware
 
@@ -197,23 +197,23 @@ The complete header is 512 bytes (`0x200`) and is stored in little-endian format
 | `0x05` | 1 byte | `fw_version_minor` | Firmware minor version |
 | `0x06` | 2 bytes | `fw_security_version` | Anti-rollback security version counter |
 | `0x08` | 4 bytes | `image_length` | Raw firmware image length in bytes |
-| `0x0C` | 64 bytes | `signature` | ECDSA P-256/SHA-256 signature, encoded as 32-byte `r` followed by 32-byte `s`, both big-endian |
-| `0x4C` | 436 bytes | `padding` | Reserved bytes filled with `0xFF` |
+| `0x0C` | 64 or 256 bytes | `signature` | ECDSA: 32-byte `r` followed by 32-byte `s`, both big-endian; RSA: 256-byte PSS signature |
+| `0x4C` or `0x10C` | 436 or 244 bytes | `padding` | Reserved bytes filled with `0xFF` |
 | `0x200` | `image_length` | firmware image | Raw `.bin` firmware data |
 
 ### Signature Coverage
 
-The signer computes an ECDSA P-256/SHA-256 signature over:
+The signer computes an ECDSA P-256/SHA-256 or RSA-2048/PSS/SHA-256 signature over:
 
 1. The 12-byte header prefix containing magic, firmware version, security version, and image length.
 2. The complete raw firmware image.
 
-The 64-byte signature is stored in the header. Header padding is not signed.
+RSA-PSS uses MGF1 with SHA-256 and a 32-byte salt. The signature algorithm is selected by the bootloader build, not by the image. Header padding is not signed.
 
 At boot, the bootloader:
 
 1. Validates the magic and image length.
 2. Streams the 12-byte header prefix and firmware image through SHA-256.
-3. Verifies the `r||s` signature using the embedded P-256 public key.
+3. Verifies the signature using its configured algorithm and embedded public key.
 4. If verification succeeds, compares the security version with the OTP anti-rollback counter.
 5. Rejects downgrade attempts and permanently advances the OTP counter for a newer security version.
