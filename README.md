@@ -18,7 +18,7 @@ The core bootloader application that:
 - Validates firmware signatures using ECDSA P-256
 - Enforces software downgrade protection through security versions
 - Maintains audit logs for security events
-- Supports over-the-air firmware updates via USB DFU (Device Firmware Update)
+- Supports firmware updates via USB DFU (Device Firmware Update)
 
 **Deployment security**
 
@@ -73,6 +73,10 @@ Firmware is signed with an ECDSA P-256 key pair stored in `utils/keys/`. No keys
             └─ 0x08020000: Firmware Header (1 KB)
             └─ 0x08020400: Actual Firmware Code
 ```
+
+## Bootloader Code Size
+
+The bootloader is approximately 75 kB in a debug build and less than 64 kB in a release build. The release build leaves flash sector 4 unused; that sector can be made available for user firmware or data by adjusting the flash layout accordingly.
 ## Firmware Signing and Header Structure
 
 The firmware utility signs a raw `.bin` image with an ECDSA P-256 private key and prepends a 1 KB header. The resulting signed image must be flashed at `0x08020000`; the bootloader starts executing the firmware image at `0x08020400`.
@@ -153,6 +157,32 @@ Only one optional argument is accepted. The script reports an error if `dfu-util
 3. The bootloader validates the image signature and image length.
 4. The bootloader accepts the security version or rejects a firmware downgrade through OTP anti-rollback protection.
 5. On success, the application starts at `0x08020400`.
+
+## Audit Log
+
+The bootloader records security events in STM32F407 one-time programmable (OTP) memory. OTP blocks 12 and 13 are reserved for the audit log (64 bytes at `0x1FFF7980`).
+
+Each event has a dedicated bit. A cleared bit means the event has occurred; an erased bit means it has not been recorded.
+
+### Using the Audit Log in an Application
+
+The application is a separate firmware image and must provide its own audit-log code:
+
+1. Add `secure_bootloader/Core/Inc/audit_log.h` to the application's include path and compile `secure_bootloader/Core/Src/audit_log.c` as part of the application.
+2. Provide the STM32F4 HAL flash implementation and a `printf` implementation. To see printed output, configure `printf` for the application's own console or other output channel.
+3. Include `audit_log.h` and use `audit_log_is_event_logged(event)` to check a flag, or `audit_log_print_status()` to print the known events and raw OTP data.
+
+The application can also define and record its own events. For example, in its copy of `audit_log.h`, add an event after the existing ones and increase `AUDIT_EVENT_MAX`:
+
+```c
+AUDIT_EVENT_SIGNATURE_INVALID = 2,
+AUDIT_EVENT_APPLICATION_FAULT = 3,
+AUDIT_EVENT_MAX = 4
+```
+
+Assign each event a unique bit and keep the application's mapping consistent across firmware versions. The existing bootloader knows only its own event names; coordinate any future bootloader event additions to avoid reusing application event bits. Audit bits are permanent: repeated events do not record a count, and a programmed bit cannot be reset. A failed write may leave an event unrecorded.
+
+## Firmware Image Format
 
 ### Signed Header Layout
 
